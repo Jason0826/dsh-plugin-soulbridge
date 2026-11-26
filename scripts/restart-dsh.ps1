@@ -18,7 +18,8 @@ param(
   [string]$ProcessName = 'DeepSeek Harness',
   [int]$MaxAttempts = 3,
   [int]$StableSeconds = 45,
-  [string]$Profile = 'D:\DSH\home\profiles\desktop',
+  # Resolved from the user profile: .dsh is a junction, so its real drive may be any disk.
+  [string]$Profile = (Join-Path $env:USERPROFILE '.dsh\profiles\desktop'),
   [string]$Bundle = 'dsh-plugin-soulbridge',
   # Point the plugin at a different home (config, database, logs). Used to run
   # experiments against a throwaway database instead of the real one.
@@ -43,7 +44,7 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir 'restart.log'
 $cancel = Join-Path $logDir 'restart.cancel'
 $crashDir = Join-Path $env:APPDATA '@deepseek-ai\dsh-desktop\logs'
-$manifestTool = 'D:\git-workspace\repos\dsh-plugin-soulbridge\scripts\profile-manifest.ps1'
+$manifestTool = Join-Path $PSScriptRoot 'profile-manifest.ps1'
 
 function Write-Log([string]$message) {
   "{0} {1}" -f (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'), $message | Add-Content -Path $log -Encoding utf8

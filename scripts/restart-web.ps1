@@ -8,7 +8,8 @@
 #
 # Why the .url file: every start mints a new launch token and the browser cookie from the
 # previous start is invalid. Writing the new token URL into a shortcut means a restart does
-# not need a human to copy a line out of a log.
+# not need a human to copy a line out of a log. The file is written only after that URL has
+# authenticated once, so what it holds is a working link, not merely a printed one.
 #
 # Why a separate restart log: the host is launched with `>> web-host.log`, so it holds that
 # file open for its whole life. Appending to the same file from here fails with "file in use"
@@ -63,6 +64,48 @@ function Write-Log([string]$message) {
     # A restart must never die because bookkeeping could not be written.
     Write-Warning "web-restart log unavailable: $($_.Exception.Message)"
   }
+}
+
+# A token line in the log proves only that a host once printed it. The endpoint is the only
+# authority: GET /?token=<t> answers 303 for the token the live host minted and 401 for every
+# other one (measured 2026-11-26 against a running host). Publishing an unverified URL is how
+# DSH-Web.url came to hold a token from a start that was no longer serving -- clicking it
+# landed on "dsh web authentication required".
+function Test-TokenUrl([string]$candidate) {
+  $ok = @(200, 302, 303)
+  try {
+    $request = [System.Net.HttpWebRequest]::Create($candidate)
+    $request.AllowAutoRedirect = $false
+    $request.Timeout = 8000
+    $request.Method = 'GET'
+    $response = $request.GetResponse()
+    $status = [int]$response.StatusCode
+    $response.Close()
+    return ($ok -contains $status)
+  } catch [System.Net.WebException] {
+    if ($_.Exception.Response) { return ($ok -contains [int]$_.Exception.Response.StatusCode) }
+    return $false
+  } catch {
+    return $false
+  }
+}
+
+# The token this host minted may be arbitrarily far back in its own log: the file grows by
+# thousands of lines a day (the wechat bridge alone), so "the last N lines" is not where it
+# lives -- measured 2026-11-26, the serving token was 4,000+ lines up. Scan from the end and
+# stop at the first candidate that authenticates. Bounded by probes, not by lines: reading a
+# line is free, an HTTP probe is not, and past this many failures the host is not ours.
+function Find-ServingUrl([string[]]$lines, [int]$maxTries = 20) {
+  $tries = 0
+  for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+    if ($lines[$i] -match "dsh web: (http://127\.0\.0\.1:$Port/\?token=[A-Za-z0-9_\-]+)") {
+      $candidate = $Matches[1].Trim()
+      $tries++
+      if (Test-TokenUrl $candidate) { return $candidate }
+      if ($tries -ge $maxTries) { break }
+    }
+  }
+  return $null
 }
 
 # Every process that could still own this port: listeners, plus anything still holding the
@@ -124,7 +167,12 @@ try {
   # 1. Refuse to deploy without the review the checklist asks for, unless that review is
   #    still fresh. The decision is an exit code, not a string match: PowerShell 5.1 decodes
   #    child output with the system code page, and a regex on that once refused a clean deploy.
-  $repoRoot = 'D:\git-workspace\repos\soulbridge'
+  # Derived, not hardcoded: this script lives in <repos>\dsh-plugin-soulbridge\scripts, and
+  # the review tools live in its sibling <repos>\soulbridge. A literal path here broke the
+  # whole gate the day the working copy moved drives (2026-11-26: D: copy deleted, every
+  # restart would have silently skipped the review and logged "gate: node not on PATH").
+  $reposRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+  $repoRoot = Join-Path $reposRoot 'soulbridge'
   $healthScript = Join-Path $repoRoot 'scripts\health-check.mjs'
   if ((Test-Path $healthScript) -and -not $SkipReviewGate) {
     $gateAge = [double]::MaxValue
@@ -204,8 +252,21 @@ try {
     }
   }
 
+  # 4b. Verify before publishing, and fall back to the token that is actually serving.
+  #     Two ways a printed line lies: the host died right after printing it, or a start
+  #     outside this script owns the port (2026-11-26: host started by hand at 23:45, the
+  #     shortcut still held the 22:02 token and answered 401).
+  if ($url -and -not (Test-TokenUrl $url)) {
+    Write-Log 'printed token did not authenticate; looking for the token that is serving'
+    $url = $null
+  }
   if (-not $url) {
-    Write-Log "NOT READY - no token URL on port $Port within ${WaitSeconds}s"
+    $url = Find-ServingUrl @(Get-Content $log -ErrorAction SilentlyContinue)
+    if ($url) { Write-Log 'recovered the serving token from an earlier start' }
+  }
+
+  if (-not $url) {
+    Write-Log "NOT READY - no authenticating token URL on port $Port within ${WaitSeconds}s"
     exit $exitNotReady
   }
 

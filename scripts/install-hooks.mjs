@@ -33,7 +33,11 @@ if (check) {
   process.exit(0);
 }
 
-const set = spawnSync('git', ['config', 'core.hooksPath', hooksDir], { encoding: 'utf8' });
+// Relative on purpose: git runs hooks with the working tree root as cwd, so a relative path
+// survives the checkout moving drives. An absolute one does not -- 2026-11-26 the repo was
+// copied from D: to E:, core.hooksPath still said D:..., and every commit silently skipped
+// the artifact gate while `install-hooks.mjs --check` would have called it installed.
+const set = spawnSync('git', ['config', 'core.hooksPath', 'scripts/githooks'], { encoding: 'utf8' });
 if (set.status !== 0) {
   console.error(set.stderr.trim());
   process.exit(1);

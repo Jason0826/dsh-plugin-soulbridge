@@ -15,7 +15,8 @@ param(
   [ValidateSet('check', 'add-bundle', 'remove-bundle')]
   [string]$Action,
   [string]$Name,
-  [string]$Profile = 'D:\DSH\home\profiles\desktop'
+  # Resolved from the user profile: .dsh is a junction, so its real drive may be any disk.
+  [string]$Profile = (Join-Path $env:USERPROFILE '.dsh\profiles\desktop')
 )
 
 $ErrorActionPreference = 'Stop'
