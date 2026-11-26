@@ -82,10 +82,13 @@ DshWebHost（计划任务，AtLogOn）
 
 ## 7. 切换步骤（一次性，需要管理员权限注册任务）
 
+> 2026-11-26 已实际执行完毕，实际生效的配置见第 10 节。下面的片段是**当时的形状**，
+> 路径已改成仓库现在的家（E:）——踩过的坑：写死 D: 的任务在仓库搬家后全部变成"启动成功但什么都不做"。
+
 ```powershell
-# 1. 任务动作：cmd.exe /c web-host.cmd  →  wscript.exe //B //Nologo web-host-hidden.vbs
-$vbs = 'D:\git-workspace\repos\dsh-plugin-soulbridge\scripts\web-host-hidden.vbs'
-$action  = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('//B //Nologo "' + $vbs + '"')
+# 1. 任务动作：cmd.exe /c web-host.cmd  →  wscript.exe //nologo web-host-hidden.vbs
+$scripts = 'E:\git-workspace\repos\dsh-plugin-soulbridge\scripts'
+$action  = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('//nologo "' + $scripts + '\web-host-hidden.vbs"') -WorkingDirectory $scripts
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
   -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
@@ -95,24 +98,39 @@ Register-ScheduledTask -TaskName 'DshWebHost' -Action $action -Trigger $trigger 
   -Settings $settings -Principal $principal -Force
 
 # 2. 兜底心跳：每 5 分钟确认 3080 还在，不在就把任务拉起来
+#    不要写 -RepetitionDuration ([TimeSpan]::MaxValue)：实测注册得进去但容易被 XML 校验挡下。
+#    省略这个参数，Duration 留空即"无限重复"（2026-11-26 生效的写法）。
 $hb = New-ScheduledTaskAction -Execute 'powershell.exe' `
-  -Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "D:\git-workspace\repos\dsh-plugin-soulbridge\scripts\web-host-heartbeat.ps1"'
-$hbTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration ([TimeSpan]::MaxValue)
+  -Argument ('-NoProfile -ExecutionPolicy Bypass -File "' + $scripts + '\web-host-heartbeat.ps1"')
+$hbTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Minutes 5)
 Register-ScheduledTask -TaskName 'DshWebHeartbeat' -Action $hb -Trigger $hbTrigger `
   -Settings $settings -Principal $principal -Force
 
-# 3. 重启一次验证
-powershell -NoProfile -ExecutionPolicy Bypass -File D:\git-workspace\repos\dsh-plugin-soulbridge\scripts\restart-web.ps1
+# 3. 会话内重启用的那个一次性任务（第 5、6 节依赖它存在）
+$once = New-ScheduledTaskAction -Execute 'powershell.exe' `
+  -Argument ('-NoProfile -ExecutionPolicy Bypass -File "' + $scripts + '\restart-web.ps1" -DelaySeconds 90')
+Register-ScheduledTask -TaskName 'DshWebRestartOnce' -Action $once -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) `
+  -Settings $settings -Principal $principal -Force
 ```
 
-回滚（一条命令，恢复旧动作）：
+回滚（把动作恢复成旧的 cmd 形式）：
 
 ```powershell
-$old = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c D:\git-workspace\repos\dsh-plugin-soulbridge\scripts\web-host.cmd'
+$old = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c ' + $scripts + '\web-host.cmd')
 Set-ScheduledTask -TaskName 'DshWebHost' -Action $old
 ```
 
 **注意**：`AtLogOn` + `Interactive` 意味着"登录后才跑"。Windows 更新重启后如果停在登录界面，host 不会自己回来——那要靠自动登录，属于安全取舍，另行决定，不在本机制范围内。
+
+**搬家禁令**：任务里的路径是绝对路径，仓库换盘时必须逐个重指。2026-11-26 一次查出 5 个
+任务（`DshPostDeployCheck` / `DshRestartOnce` / `DshStopDesktopOnce` / `DshSwitchToWeb2` /
+`DshWebRestartOnce`）目标文件全已删除，状态却还是 Ready——`Start-ScheduledTask` 会"成功"，
+实际什么都没跑。查法一行：
+
+```powershell
+Get-ScheduledTask | Where-Object TaskName -like '*Dsh*' |
+  ForEach-Object { $a = $_.Actions[0]; [pscustomobject]@{ Task = $_.TaskName; Exists = Test-Path ([regex]::Match($a.Arguments, '"([A-Za-z]:\\[^"]+)"').Groups[1].Value) } }
+```
 
 ## 8. 排错：先看哪个文件
 
@@ -133,3 +151,39 @@ Set-ScheduledTask -TaskName 'DshWebHost' -Action $old
 ④ 全程没有 cmd 窗口出现
 ⑤ 重启后 Get-ScheduledTaskInfo 的 State 是 Running，不是 Ready
 ```
+
+## 10. 2026-11-26 实际切换与验收
+
+仓库从 D: 搬到 E: 之后，上面这套机制的入口一直是断的：任务动作、钩子路径、门禁路径全指着已删除的
+D: 副本，而状态显示一切正常。当天把入口全部改到 E: 并逐项实测：
+
+```
+21:02:03  DshWebCutover 触发（一次性任务，脱离宿主进程树）
+21:02:30  杀掉 11-23 起就没人管的孤儿宿主 pid 1688
+21:02:33  删掉指向已删目录的 Workspace 记录（备份 workspace.json.bak-20261126-210233）
+21:02:33  启动任务 → 首次真正走 wscript → supervisor → host
+21:02:35  新宿主 pid 1708 起来
+21:02:45  READY - token 验证通过后发布，写 web-url.txt + DSH-Web.url
+```
+
+崩溃自愈实测（第 9 节第 ③ 条第一次拿到真数字）：
+
+```
+21:08:21.167  杀掉 pid 1708
+21:08:21      supervisor: host exited (code -1); restarting in 5s   ← 同一秒发现
+21:08:26      新宿主 pid 22936 起来（5 秒间隔按配置）
+21:08:29.536  3080 可连 —— 共 8.3 秒
+21:08:30      supervisor 发布新 token（?token=_9OE8NG…，和被杀前那个不同）
+21:08:35      新 token 验 /?token= 回 303 ✅
+```
+
+**同日清理**：5 个目标已被删除的计划任务（`DshPostDeployCheck` / `DshRestartOnce` /
+`DshStopDesktopOnce` / `DshSwitchToWeb2` / `DshWebRestartOnce`）删除；其中
+`DshWebRestartOnce` 按第 5、6 节的协议以 E: 路径重建（`-DelaySeconds 90`），否则
+"会话内重启"这条入口就没有了。心跳任务 `DshWebHeartbeat` 首次注册（此前从未存在，
+等于看门狗自己没人看）。
+
+**还没覆盖的失败模式**：心跳判据是"端口在不在听"。宿主活着但不应答（端口在听、请求不回）
+不会被发现——同一种病在安卓宿主上出现过（`端口在听但不应答`）。要覆盖它得让心跳探一次
+`/?token=`（**不带** token，回 401 即活着；回超时才算死），并且只在连续 N 次失败后才动手，
+否则一次慢请求就会换来一次重启 + 全员 cookie 失效。
