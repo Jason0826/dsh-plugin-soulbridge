@@ -52,6 +52,7 @@ DshWebHost（计划任务，AtLogOn）
 |---|---|---|
 | 人手重启（终端里、快捷键） | `powershell -File scripts\restart-web.ps1` | 前台执行，能立刻看到退出码 |
 | **会话内**（agent 自己触发的重启） | `schtasks /run /tn DshWebRestartOnce` | 会话里直接跑脚本 = 重启脚本是被杀进程的子进程，会连坐 |
+| **升级装包**（换 dsh 版本，不是重启） | `schtasks /run /tn DshUpgradeOnce`（脚本 `scripts\upgrade-web.ps1`） | 安装器要替换 host 正在运行的目录，顺序比重启多三步，见第 11 节 |
 | 崩溃自愈 | 不用管，supervisor 做 | 5 秒后自动重启并刷新 URL |
 
 ## 6. 开发会话的重启协议（给在另一个会话里写代码的那个 agent）
@@ -187,3 +188,41 @@ D: 副本，而状态显示一切正常。当天把入口全部改到 E: 并逐�
 不会被发现——同一种病在安卓宿主上出现过（`端口在听但不应答`）。要覆盖它得让心跳探一次
 `/?token=`（**不带** token，回 401 即活着；回超时才算死），并且只在连续 N 次失败后才动手，
 否则一次慢请求就会换来一次重启 + 全员 cookie 失效。
+
+## 11. 升级装包（2026-11-28 实测：0.2.1-rc.3 → 0.2.2-rc.5）
+
+升级和重启不是一回事：`web-host.cmd` 解析的是**安装目录里**的 `DeepSeek Harness.exe`，安装器要替换这个目录，所以它不能撞见活着的 host。脚本 `scripts\upgrade-web.ps1`，入口同第 5 节的会话内方式（`DshUpgradeOnce`，一次性任务，跑完自删）。
+
+顺序（每一步都进 `~/.soulbridge/upgrade-web.log`，结论进 `upgrade-web-result.json`）：
+
+```
+1  镜像旧安装 → E:\DSH\upgrade\backup-<旧版本>      （没有退路就不动手）
+2  禁心跳 DshWebHeartbeat
+3  停 DshWebHost 任务 → 收到 supervisor/cmd/host 全链退出
+4  静默装：<installer> /S                          （-Wait，15 分钟上限）
+5  验版本：exe 的 FileVersion 必须等于目标版本
+6  插件入 bundles（只在这一步之后才允许；版本不对就写不进去）
+7  --dump-config 自检：目标插件的行必须出现
+8  起 DshWebHost → supervisor 起 host 并自己发布 token → 脚本只验证它发的那条
+9  退出前无条件把心跳恢复
+```
+
+退出码 0 / 5（装包失败）/ 6（版本不符，已回滚）/ 7（新版起不来，已回滚）/ 8（锁被占）。
+
+**回滚**：版本不符、新 CLI 不存在、或等待期内没有可验证的 token（180 秒），脚本会 `robocopy /MIR` 把备份覆盖回去，并**同时摘掉插件 bundle 条目**——插件也许要求新版宿主，条目留着会让旧版本起不来。回滚后再起一次任务，保证 GUI 至少和你升级前一样能用。
+
+实测数字：
+
+```
+22:42:52  启动（-DelaySeconds 90，留给触发它的那轮回复）
+22:44:22  安装包 299,594,368 B（sha512 与 feed 一致，Authenticode 签名有效）
+22:44:33  备份完成 1.0 GB（robocopy 10 秒）
+22:44:37  旧链停净（pid 292 / 8912 / 14752）
+22:45:40  安装器 exit 0，用时 63 秒；版本已是 0.2.2-rc.5
+22:45:40  插件入 bundles → dump-config 自检通过
+22:45:48  READY（新 token 验证后写 web-url.txt + DSH-Web.url）
+```
+
+**踩到的坑（同一个教训的第二次）**：心跳的"升级前是否启用"是用 `schtasks /query /fo LIST` 的 `Status: Ready` 文本匹配读的。任务计划在 powershell.exe 里的控制台代码页不是英文，那行变成 `状态: 就绪`，匹配失败 → 脚本认为"本来就没启用" → 升级成功却把心跳留在了 Disabled。修法：状态一律读 `Get-ScheduledTask` 的 `State` 枚举（语言无关），并且 `finally` 里默认恢复、读不到状态也恢复。这和"门禁不要用人类可读文本当判据"是同一条。
+
+**已知副作用（装插件带进来的，不是升级本身）**：`@mars-sea/dsh-commandcode-provider` 首次启动时会把 `web.searchProvider` 写成 `commandcode`（它接管 `web_search`）。没配 `COMMANDCODE_API_KEY` 之前，`web_search` 会直接报 `Command Code web search has no API key`。要么配 key 让搜索走它，要么在 **设置 → 网页搜索** 里显式选回 DeepSeek Official——插件对"用户在设置页里显式选过"的 provider 会放手不再改（它把这个显式选择叫 pinned）。
