@@ -1,3 +1,8 @@
+// @tool name: sbp-check-diff-artifacts
+// @tool desc: 拦截暂存区里被字符串替换弄坏的改动（转义丢失、行首缺字）
+// @tool when: 提交前；或怀疑某次替换把代码改坏了时
+// @tool cmd: node scripts/check-diff-artifacts.mjs
+// @tool kind: gate
 /**
  * Refuse to commit the damage we keep producing by hand.
  *

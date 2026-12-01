@@ -1,3 +1,8 @@
+# @tool name: sbp-profile-manifest
+# @tool desc: BOM-safe add/remove of a bundle in a DSH profile manifest
+# @tool when: When a profile package.json must change and stay parseable
+# @tool cmd: powershell -File scripts/profile-manifest.ps1 check
+# @tool kind: dev
 # BOM-safe editor for a DSH profile manifest.
 #
 # Why this exists: the desktop host does JSON.parse() on package.json without

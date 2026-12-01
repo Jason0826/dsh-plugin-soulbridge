@@ -1,3 +1,8 @@
+# @tool name: sbp-rollback-install
+# @tool desc: Undo a plugin install: junction, bundle entry, backup
+# @tool when: When a plugin install broke the app and must be undone
+# @tool cmd: powershell -File scripts/rollback.ps1
+# @tool kind: deploy
 # Roll back the plugin install: remove the junction, drop the bundle entry, and
 # optionally restore a package.json backup.
 # Usage: powershell -File rollback.ps1 [-RestoreBackup <package.json.bak-...>]

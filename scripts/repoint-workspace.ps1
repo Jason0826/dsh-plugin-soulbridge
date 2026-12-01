@@ -1,3 +1,8 @@
+# @tool name: sbp-repoint-workspace
+# @tool desc: Move one DSH Workspace record to its real folder
+# @tool when: When a session opens the wrong folder for an existing project
+# @tool cmd: powershell -File scripts/repoint-workspace.ps1 -OldPath <path>
+# @tool kind: deploy
 # Move one Workspace record in DSH's registry to the directory that actually holds its files,
 # then put the web host back up with a verified token URL.
 #

@@ -1,3 +1,8 @@
+# @tool name: sbp-restart-desktop
+# @tool desc: Restart the desktop app with crash detection and retries
+# @tool when: When the desktop app must come back up unattended
+# @tool cmd: powershell -File scripts/restart-dsh.ps1 -DelaySeconds 180
+# @tool kind: ops
 # Restart DSH with crash detection, retries, and a safety fallback.
 #
 # Why a scheduled task: the desktop app puts its children in a job object, so a

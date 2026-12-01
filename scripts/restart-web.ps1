@@ -1,3 +1,8 @@
+# @tool name: sbp-restart-web
+# @tool desc: Restart the web host and publish a verified token URL
+# @tool when: After changing host code, when the browser link must keep working
+# @tool cmd: powershell -File scripts/restart-web.ps1 -Port 3080
+# @tool kind: ops
 # Restart the CLI web host on its fixed port, then hand back a working token URL.
 #
 # Why not just launch `dsh web`: the host is the action of the DshWebHost scheduled task, so

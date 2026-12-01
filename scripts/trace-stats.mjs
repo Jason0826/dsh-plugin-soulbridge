@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+// @tool name: sbp-trace-stats
+// @tool desc: 汇总 trace.jsonl：一次回复由哪些块组成、多大、调了哪些工具
+// @tool when: 排查回复结构、体积或工具调用异常时
+// @tool cmd: node scripts/trace-stats.mjs [--last 20]
+// @tool kind: probe
 /**
  * Summarise trace.jsonl: what a reply is actually made of.
  *

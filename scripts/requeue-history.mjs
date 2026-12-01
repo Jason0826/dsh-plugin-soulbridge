@@ -1,3 +1,8 @@
+// @tool name: sbp-requeue-history
+// @tool desc: 从历史对话补提事实，走唯一写入器、最老优先、可断点续跑
+// @tool when: 早期对话没产出事实、需要回填时
+// @tool cmd: node scripts/requeue-history.mjs 40
+// @tool kind: data
 /**
  * Backfill extraction from history, oldest first, through the plugin's own writer.
  *

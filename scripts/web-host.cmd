@@ -1,4 +1,9 @@
 @echo off
+REM @tool name: sbp-web-host
+REM @tool desc: Launch the bundled dsh web host on the fixed port
+REM @tool when: Started by the supervisor; never run by hand
+REM @tool cmd: scripts\web-host.cmd
+REM @tool kind: ops
 rem The web host itself. Started (hidden) by web-host-supervisor.ps1, which keeps it alive and
 rem republishes its token URL; the scheduled task's action is web-host-hidden.vbs, never this
 rem file directly -- a task whose action is cmd shows a console, and closing that window ends

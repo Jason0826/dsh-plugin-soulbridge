@@ -1,3 +1,8 @@
+// @tool name: sbp-install-hooks
+// @tool desc: 给当前克隆设置 core.hooksPath，让产物检查成为提交门禁
+// @tool when: 新克隆仓库后，或提交前确认钩子真的装上了
+// @tool cmd: node scripts/install-hooks.mjs [--check]
+// @tool kind: deploy
 /**
  * Turn the artifact check into a commit gate for every repo we work in.
  *

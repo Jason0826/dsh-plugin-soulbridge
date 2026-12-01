@@ -1,3 +1,8 @@
+# @tool name: sbp-test-watchdog
+# @tool desc: Kill the host once, time how fast the supervisor recovers
+# @tool when: After changing the supervisor, to prove recovery really works
+# @tool cmd: powershell -File scripts/test-watchdog.ps1
+# @tool kind: hist
 # One-shot watchdog test: kill the running host and prove the supervisor brings it back.
 #
 # Why a scheduled task: the host is the parent of every process a session spawns and the app

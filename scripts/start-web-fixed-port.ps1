@@ -1,3 +1,8 @@
+# @tool name: sbp-start-web-fixed-port
+# @tool desc: Switch the client to the CLI web profile on a fixed port
+# @tool when: When the random-port desktop host keeps growing its cookie store
+# @tool cmd: powershell -File scripts/start-web-fixed-port.ps1 -Port 3080
+# @tool kind: ops
 # Switch the running client to the CLI web profile on a fixed port.
 #
 # Why: the desktop launcher hardcodes `--port 0`, so the webhost authority (and the auth

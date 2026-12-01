@@ -1,3 +1,8 @@
+# @tool name: sbp-verify-web-token
+# @tool desc: Check restart-web's token helpers on a live host and log
+# @tool when: When restart-web starts or stops publishing a token URL
+# @tool cmd: powershell -File scripts/check-web-token.ps1
+# @tool kind: verify
 # Verify what restart-web.ps1 now relies on, against the real host and the real log.
 # The functions are lifted out of the script by AST, so this tests the shipped code rather
 # than a copy of it.

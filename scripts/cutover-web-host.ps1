@@ -1,3 +1,8 @@
+# @tool name: sbp-cutover-web-host
+# @tool desc: One-shot cutover: orphan web host -> supervised host
+# @tool when: When the web host still runs from a deleted or moved install
+# @tool cmd: powershell -File scripts/cutover-web-host.ps1 -Port 3080
+# @tool kind: deploy
 # One-shot cutover: replace the orphan host started from the deleted D: copy with the
 # supervised host on E:, and drop Workspace records whose directory no longer exists.
 #

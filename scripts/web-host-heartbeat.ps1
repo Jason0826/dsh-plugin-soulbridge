@@ -1,3 +1,8 @@
+# @tool name: sbp-web-host-heartbeat
+# @tool desc: Start the host task again when nothing listens on the port
+# @tool when: As the 5-minute scheduled task of last resort
+# @tool cmd: powershell -File scripts/web-host-heartbeat.ps1
+# @tool kind: ops
 # Insurance for the case where the supervisor itself is gone: if nothing is listening on the
 # port, ask the DshWebHost task to start again.
 #

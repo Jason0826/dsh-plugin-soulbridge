@@ -1,3 +1,8 @@
+# @tool name: sbp-upgrade-web
+# @tool desc: Upgrade the DSH install that serves dsh web
+# @tool when: When a new DSH build must be installed on the serving machine
+# @tool cmd: powershell -File scripts/upgrade-web.ps1 -Installer <exe>
+# @tool kind: deploy
 # Upgrade the DeepSeek Harness desktop install that also serves `dsh web`, then bring the
 # host back and republish a verified launch URL.
 #

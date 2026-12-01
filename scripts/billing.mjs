@@ -1,3 +1,8 @@
+// @tool name: sbp-cost-billing
+// @tool desc: 读平台用量导出，重算每日花费并指出与单价表对不上的行
+// @tool when: 想知道每天花了多少钱，或怀疑账单与用量对不上时
+// @tool cmd: node scripts/billing.mjs [--days 7] [--json]
+// @tool kind: probe
 /**
  * The daily bill, from the platform's own usage export.
  *

@@ -1,3 +1,8 @@
+# @tool name: sbp-stop-desktop
+# @tool desc: Stop the desktop client so only one host writes state
+# @tool when: After switching to the web profile, to avoid two writers
+# @tool cmd: powershell -File scripts/stop-desktop.ps1
+# @tool kind: ops
 # Stop the desktop client so only one host writes soulbridge state.
 #
 # Two hosts at once means two extraction queues and two writers against the same

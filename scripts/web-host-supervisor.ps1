@@ -1,3 +1,8 @@
+# @tool name: sbp-web-host-supervisor
+# @tool desc: Keep exactly one dsh web alive and republish its token URL
+# @tool when: The DshWebHost task action, so the host survives a crash
+# @tool cmd: powershell -File scripts/web-host-supervisor.ps1 -Port 3080
+# @tool kind: ops
 # Keeps exactly one `dsh web` alive on the fixed port and republishes its launch URL.
 #
 # Launched hidden by web-host-hidden.vbs, which is the DshWebHost task's action.
