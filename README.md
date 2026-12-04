@@ -71,7 +71,7 @@ pnpm 会同时报 `ERR_PNPM_UNEXPECTED_STORE` 和 `ERR_PNPM_UNEXPECTED_VIRTUAL_S
 
 DSH 启动器对 `package.json` 直接 `JSON.parse`，不剥 BOM。用 Windows PowerShell 的
 `Set-Content -Encoding utf8` 改它会写入 BOM，导致启动崩溃或 bundle 被静默跳过。
-本仓库用 `scripts/profile-manifest.ps1` 改写清单，用工作区共享的 `../tool/check-encodings.ps1` 检查编码（在本仓库目录下跑：`powershell -File ..\tool\check-encodings.ps1`）。
+本仓库用工作区共享的 `../tool/profile-manifest.ps1` 改写清单，用 `../tool/check-encodings.ps1` 检查编码（在本仓库目录下跑：`powershell -File ..\tool\check-encodings.ps1`）。
 
 ## 配置（可选）
 
