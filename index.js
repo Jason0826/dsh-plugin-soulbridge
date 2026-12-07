@@ -1212,6 +1212,47 @@ export function renderTimeWindow(window, facts, options = {}) {
   return sawInferred ? `${block}\n${SOURCE_NOTES}` : block;
 }
 
+/**
+ * `<related>` 的两个上限：这是渲染器自己保证的性质，不是记账数字。
+ *
+ * 为什么必须有：正文取自 `turns` 的原文，而用户贴一次长文本就可能是几万字符。
+ * 2026-12-07 实测 518 次注入，p95 35,825 字符、单轮最大 99,650，其中 88–97% 来自
+ * 这个块；一次 43,637 字符的用户原文被连续注回了两轮。
+ *
+ * 为什么是"上限"而不是"基线"：基线是快照，样本一变就失效，只能靠重新拍数字续命
+ * （上一版行数棘轮 35 天涨了 3,247 行、豁免 58 次）。上限是政策——输入再大也会被拒收，
+ * 所以它永远不用跟着数据改。
+ */
+const RELATED_TURN_MAX = 700;
+const RELATED_BUDGET = 2500;
+
+/**
+ * Pick the turn pairs that go into `<related>`, within the two limits.
+ *
+ * Pure on purpose: the limits are an invariant of the renderer, so they have to be
+ * testable without a database. Truncation happens on whole turns only (rule 17) and
+ * the number left out is stated in the block (rule 18).
+ */
+export function selectRelatedBody(pairs, turnMax = RELATED_TURN_MAX, budget = RELATED_BUDGET) {
+  const picked = [];
+  let skipped = 0;
+  let chars = 0;
+  for (const pair of pairs) {
+    const line = `- [Q] ${escapeBlockText(pair.userText)}\n  [A] ${escapeBlockText(digestReply(pair.assistantText))}`;
+    const tooLong = String(pair.userText ?? '').length > turnMax;
+    const overBudget = picked.length > 0 && chars + line.length > budget;
+    if (tooLong || overBudget) {
+      skipped += 1;
+      continue;
+    }
+    picked.push({ line, id: pair.id });
+    chars += line.length + 1;
+  }
+  const notes = skipped > 0 ? `- （另有 ${skipped} 轮因过长未注）` : '';
+  const lines = [...picked.map((entry) => entry.line), notes].filter(Boolean);
+  return { lines, pickedIds: picked.map((entry) => entry.id), skipped, chars: lines.join('\n').length };
+}
+
 export function buildRelatedContext(text, state = {}) {
   const parts = [];
   const used = [];
@@ -1324,12 +1365,18 @@ export function buildRelatedContext(text, state = {}) {
   if (policy.related) {
     const pairs = ensureSoul().recallTurnPairs(text);
     if (pairs.length > 0) {
-      // The reply side is digested, the record is not: `turn_pairs` keeps full text.
-      const body = pairs
-        .map((pair) => `- [Q] ${escapeBlockText(pair.userText)}\n  [A] ${escapeBlockText(digestReply(pair.assistantText))}`)
-        .join('\n');
-      parts.push(`<related>\n${body}\n</related>`);
-      used.push(...pairs.map((pair) => pair.id));
+      // 取舍只在整轮上做（规则 17）：原文超过 RELATED_TURN_MAX 就整轮不注，
+      // 绝不从中间切半句；注不进去的条数写进块里（规则 18：取舍要可见）。
+      // 助手侧仍过 digestReply，用户侧不压——压了就是截断，而整轮弃权是合规的。
+      const selected = selectRelatedBody(pairs);
+      const body = selected.lines.join('\n');
+      if (body) {
+        parts.push(`<related>\n${body}\n</related>`);
+        used.push(...selected.pickedIds);
+        // 这个块占注入体积的绝大部分，却一直没有 trace：改了多少、丢了多少，
+        // 事后无从复原。补上事件，判据和复盘才有读数。
+        trace({ event: 'related', pairs: selected.pickedIds.length, skipped: selected.skipped, chars: selected.chars });
+      }
     }
   }
   // Rules last, and only the ones whose situation applies: the block sits closest
