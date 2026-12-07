@@ -845,6 +845,33 @@ export function firstSentence(text) {
   return (match ? match[0] : trimmed).trim();
 }
 
+/** How much of one past reply is worth re-injecting. */
+export const REPLY_DIGEST_CHARS = 180;
+
+/**
+ * One past reply, in the shape the injection carries.
+ *
+ * Measured: five pairs = 11,469 characters = 77% of a turn's injection, because the
+ * recalled replies are the longest ones in the library. First sentence alone is
+ * empty ("推。", "看完了。"), so this keeps whole sentences up to a budget.
+ * `turn_pairs` keeps the full text; only the injected copy shrinks.
+ */
+export function digestReply(text, maxChars = REPLY_DIGEST_CHARS) {
+  const trimmed = String(text ?? '').trim();
+  if (!trimmed) return '';
+  // Sentence units, keeping the terminator so a digest still reads as prose.
+  const sentences = trimmed.match(/[^。！？!?\n]+[。！？!?\n]*/g) ?? [trimmed];
+  let out = '';
+  for (const sentence of sentences) {
+    if (out.length > 0 && out.length + sentence.length > maxChars) break;
+    out += sentence;
+    if (out.length >= maxChars) break;
+  }
+  // One sentence longer than the budget is still one whole unit: keep it rather
+  // than emit an empty digest.
+  return (out || sentences[0] || trimmed).trim();
+}
+
 /** FNV-1a: short, dependency-free, good enough to detect change. */
 function hashText(text) {
   let hash = 0x811c9dc5;
@@ -1297,8 +1324,9 @@ export function buildRelatedContext(text, state = {}) {
   if (policy.related) {
     const pairs = ensureSoul().recallTurnPairs(text);
     if (pairs.length > 0) {
+      // The reply side is digested, the record is not: `turn_pairs` keeps full text.
       const body = pairs
-        .map((pair) => `- [Q] ${escapeBlockText(pair.userText)}\n  [A] ${escapeBlockText(pair.assistantText)}`)
+        .map((pair) => `- [Q] ${escapeBlockText(pair.userText)}\n  [A] ${escapeBlockText(digestReply(pair.assistantText))}`)
         .join('\n');
       parts.push(`<related>\n${body}\n</related>`);
       used.push(...pairs.map((pair) => pair.id));
