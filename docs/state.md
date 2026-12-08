@@ -2,7 +2,7 @@
 
 > 本文件由项目维护；工具清单一节由生成器维护。
 
-<!-- BEGIN: tools (generated) sha256=bd091cf25237012a890920c6fea4086e47673b7fd64b4fb40ad0d8d4f810e581 -->
+<!-- BEGIN: tools (generated) sha256=a503332284799cf530cdcd9cc0b5f6aa1d3a5b276634642770bb7c9eb8376660 -->
 ## 工具清单（自动生成）
 
 > 由 `tool/generate-tool-index.mjs` 生成，**别手改**。新增 / 修改 / 移动工具后，在工作区根 `E:\git-workspace\repos` 跑：
@@ -20,7 +20,7 @@
 | 部署 | `scripts/install-hooks.mjs` | 给当前克隆设置 core.hooksPath，让产物检查成为提交门禁 | 新克隆仓库后，或提交前确认钩子真的装上了 | `node scripts/install-hooks.mjs [--check]` |
 | 数据 | `scripts/requeue-history.mjs` | 从历史对话补提事实，走唯一写入器、最老优先、可断点续跑 | 早期对话没产出事实、需要回填时 | `node scripts/requeue-history.mjs 40` |
 
-### 共享工具（工作区根 `tool/`，20）
+### 共享工具（工作区根 `tool/`，22）
 
 > 共享工具在工作区根运行；相对本项目路径是 `../tool/`。
 
@@ -30,6 +30,7 @@
 | 门禁 | `../tool/loop.mjs` | 四段循环（shape/build/review/ship）的段位判定、出口校验与 grill 评审包 | 开工前定段；任何"做完了/可以交了"的自述之前；设计需要独立评审时 | `node tool/loop.mjs status` |
 | 验收 | `../tool/check-web-token.ps1` | Check restart-web's token helpers on a live host and log | When restart-web starts or stops publishing a token URL | `powershell -File tool/check-web-token.ps1` |
 | 探针 | `../tool/capture-window.ps1` | Capture a process main window to PNG | UI evidence capture on Windows | `powershell -File tool\capture-window.ps1 -OutFile x.png -ProcessName koi_ui` |
+| 探针 | `../tool/opencode-service-watch.ps1` | Record how the OpenCode background server exits, with exit code and precise time | When the OpenCode service must not disappear silently again | `powershell -File tool/opencode-service-watch.ps1` |
 | 部署 | `../tool/cutover-web-host.ps1` | One-shot cutover: orphan web host -> supervised host | When the web host still runs from a deleted or moved install | `powershell -File tool/cutover-web-host.ps1 -Port 3080` |
 | 部署 | `../tool/repoint-workspace.ps1` | Move one DSH Workspace record to its real folder | When a session opens the wrong folder for an existing project | `powershell -File tool/repoint-workspace.ps1 -OldPath <path>` |
 | 部署 | `../tool/rollback.ps1` | Undo a plugin install: junction, bundle entry, backup | When a plugin install broke the app and must be undone | `powershell -File tool/rollback.ps1` |
@@ -45,5 +46,6 @@
 | 运维 | `../tool/web-host.cmd` | Launch the bundled dsh web host on the fixed port | Started by the supervisor; never run by hand | `tool/web-host.cmd` |
 | 运维 | `../tool/web-host-heartbeat.ps1` | Start the host task again when nothing listens on the port | As the 5-minute scheduled task of last resort | `powershell -File tool/web-host-heartbeat.ps1` |
 | 运维 | `../tool/web-host-supervisor.ps1` | Keep exactly one dsh web alive and republish its token URL | The DshWebHost task action, so the host survives a crash | `powershell -File tool/web-host-supervisor.ps1 -Port 3080` |
+| 运维 | `../tool/opencode-service-heartbeat.ps1` | Restart the OpenCode background service when its port stops answering | As the 5-minute scheduled task that keeps remote OpenCode access alive | `powershell -File tool/opencode-service-heartbeat.ps1` |
 | 历史 | `../tool/test-watchdog.ps1` | Kill the host once, time how fast the supervisor recovers | After changing the supervisor, to prove recovery really works | `powershell -File tool/test-watchdog.ps1` |
 <!-- END: tools -->
