@@ -50,6 +50,22 @@ test('budget: a single oversized block is trimmed by whole lines and counted', (
   assert.equal(dropped, 1);
 });
 
+test('budget: the output never exceeds the cap, for any mix of part sizes', () => {
+  // 出口线是 P95 ≤4,000；它由这个不变式保证：执法点的输出 ≤1,600。
+  const cases = [
+    [[1000, 600], 1600],
+    [[1000, 900], 1600],
+    [[2500, 0], 1600],
+    [[300, 300, 300], 500],
+    [[0, 0], 0],
+  ];
+  for (const [sizes, cap] of cases) {
+    const parts = sizes.map((n, i) => ({ kind: `p${i}`, text: 'x'.repeat(n) })).filter((p) => p.text);
+    const { text } = enforceBudget(parts, cap);
+    assert.ok(text.length <= cap, `${sizes.join('+')} -> ${text.length} > ${cap}`);
+  }
+});
+
 test('handoff: at most four turns are carried', () => {
   const last = {
     thread: { id: 'th', sessionId: 'old', topic: 't', closedAt: Date.parse('2026-12-01T00:00:00Z') },

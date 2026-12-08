@@ -1527,7 +1527,9 @@ export function enforceBudget(parts, budget = 1600) {
   let text = kept.map((part) => part.text).join('\n\n');
   if (text.length > budget) {
     const lines = text.split('\n');
-    while (lines.length > 1 && lines.join('\n').length > budget) {
+    // `> 0`：单行超预算时整行丢掉（规则 17：宁可少一个完整单位，不给半句），
+    // 而不是像第一版那样留下超预算的一行（`> 1` 会让它原样漏过去）。
+    while (lines.length > 0 && lines.join('\n').length > budget) {
       lines.pop();
       dropped += 1;
     }
