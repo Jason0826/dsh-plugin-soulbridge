@@ -2,7 +2,7 @@
 
 > 本文件由项目维护；工具清单一节由生成器维护。
 
-<!-- BEGIN: tools (generated) sha256=1b2dcf3016966e2130fb28faca489719585b9b3a6763faf43596a8f1dd469e06 -->
+<!-- BEGIN: tools (generated) sha256=bd091cf25237012a890920c6fea4086e47673b7fd64b4fb40ad0d8d4f810e581 -->
 ## 工具清单（自动生成）
 
 > 由 `tool/generate-tool-index.mjs` 生成，**别手改**。新增 / 修改 / 移动工具后，在工作区根 `E:\git-workspace\repos` 跑：
@@ -20,13 +20,14 @@
 | 部署 | `scripts/install-hooks.mjs` | 给当前克隆设置 core.hooksPath，让产物检查成为提交门禁 | 新克隆仓库后，或提交前确认钩子真的装上了 | `node scripts/install-hooks.mjs [--check]` |
 | 数据 | `scripts/requeue-history.mjs` | 从历史对话补提事实，走唯一写入器、最老优先、可断点续跑 | 早期对话没产出事实、需要回填时 | `node scripts/requeue-history.mjs 40` |
 
-### 共享工具（工作区根 `tool/`，19）
+### 共享工具（工作区根 `tool/`，20）
 
 > 共享工具在工作区根运行；相对本项目路径是 `../tool/`。
 
 | 类别 | 工具 | 描述 | 何时用 | 命令 |
 |---|---|---|---|---|
 | 门禁 | `../tool/check-encodings.ps1` | Fail when a tracked text file starts with a UTF-8 BOM | Before commit, or after a Windows tool wrote files | `powershell -File tool\check-encodings.ps1 -Root <repo>` |
+| 门禁 | `../tool/loop.mjs` | 四段循环（shape/build/review/ship）的段位判定、出口校验与 grill 评审包 | 开工前定段；任何"做完了/可以交了"的自述之前；设计需要独立评审时 | `node tool/loop.mjs status` |
 | 验收 | `../tool/check-web-token.ps1` | Check restart-web's token helpers on a live host and log | When restart-web starts or stops publishing a token URL | `powershell -File tool/check-web-token.ps1` |
 | 探针 | `../tool/capture-window.ps1` | Capture a process main window to PNG | UI evidence capture on Windows | `powershell -File tool\capture-window.ps1 -OutFile x.png -ProcessName koi_ui` |
 | 部署 | `../tool/cutover-web-host.ps1` | One-shot cutover: orphan web host -> supervised host | When the web host still runs from a deleted or moved install | `powershell -File tool/cutover-web-host.ps1 -Port 3080` |
