@@ -1422,24 +1422,151 @@ export function buildRelatedContext(text, state = {}) {
  * The "where were we" block for a new session, or '' when there is nothing to
  * hand over. Pure: the caller decides when, this decides what.
  */
-export function renderHandoff(last, sessionId) {
+/**
+ * C1 / C3 的样本源（设计 §6）：判据要"能顺带判"，不能靠每周人工回忆抽样。
+ *
+ *   C3（记岔）：用户说"记错了/不是这样/你记错" → 自动落一条样本
+ *   C1（重申）：用户说"我说过/跟你讲/又说/再说一遍/还记得" → 自动落一条候选
+ *
+ * 只落候选，不做判断——判决仍然是人（判决 §6.9：40 天 0 判决的根因是没有采样器）。
+ */
+const C3_PATTERN = /记错|记叉|不是这样|你搞错|我没说过|说反了/;
+const C1_PATTERN = /我说过|跟你讲过?|跟你说了|不是说|又说|再说一遍|怎么又|还记得|提过|重复/;
+
+export function sampleKindFor(text) {
+  const value = String(text ?? '');
+  if (C3_PATTERN.test(value)) return 'c3';
+  if (C1_PATTERN.test(value)) return 'c1';
+  return null;
+}
+
+export function recordJudgmentSample(sessionId, turn, text) {
+  const kind = sampleKindFor(text);
+  if (!kind) return;
+  try {
+    appendFileSync(
+      join(HOME, 'samples.jsonl'),
+      `${JSON.stringify({ at: new Date().toISOString(), kind, session: sessionId, turn: turn ?? null, text: String(text).slice(0, 2000) })}\n`,
+      'utf8',
+    );
+    trace({ event: 'sample', kind, session: sessionId, turn: turn ?? null });
+  } catch (error) {
+    log(`sample record failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** C2 的样本源：留最后 200 份注入原文，`scripts/c2-sample.mjs` 从中抽 10 条给人判。 */
+export function recordInjectedBlock(sessionId, turn, block, used) {
+  try {
+    const file = join(HOME, 'c2-blocks.jsonl');
+    appendFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), session: sessionId, turn: turn ?? null, chars: block.length, ids: used, text: block })}\n`, 'utf8');
+    // 轮转：只在文件超过 400KB 时重写（每轮一次 stat，成本可忽略）
+    if (statSync(file).size > 400_000) {
+      const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean);
+      writeFileSync(file, `${lines.slice(-200).join('\n')}\n`, 'utf8');
+    }
+  } catch (error) {
+    log(`c2 block record failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/**
+ * v0 的常驻行格式（设计 §4 写死）：`- [fc_xxx] [rule] 一句话`。
+ * 印 id 会让 p95 变长，但 trace 要靠 id 归属——两者只能选一个，v0 选可归属。
+ */
+export function renderResidentLine(fact) {
+  return `- [${fact.id}] [${fact.role ?? 'observation'}] ${escapeBlockText(fact.statement)}`;
+}
+
+/**
+ * 常驻块：只读显式"记住"的事实（槽位 `锚点=是`），K 条 / ≤cap 字符。
+ *
+ * v0 是一个通道：其余块（profile/catalog/rules/affect/about/time-window/related）
+ * 全部停注入，代码保留但不再被调用（设计 §5、§7）。
+ * 排序由 core 的 `anchors()` 给：confidence 降序 + id 升序，同一份数据每次同一批。
+ */
+export function buildResidentBlock(options = {}) {
+  const maxItems = options.maxItems ?? 8;
+  const maxChars = options.maxChars ?? 1000;
+  try {
+    const facts = ensureSoul().anchors(maxItems * 2);
+    const lines = [];
+    const used = [];
+    let chars = 0;
+    let dropped = 0;
+    for (const fact of facts) {
+      if (lines.length >= maxItems) { dropped += 1; continue; }
+      const line = renderResidentLine(fact);
+      if (chars + line.length > maxChars) { dropped += 1; continue; }
+      lines.push(line);
+      used.push(fact.id);
+      chars += line.length + 1;
+    }
+    if (lines.length === 0) return { text: '', used: [], dropped };
+    return { text: `<memories>\n${lines.join('\n')}\n</memories>`, used, dropped };
+  } catch (error) {
+    log(`resident block failed: ${error instanceof Error ? error.message : String(error)}`);
+    return { text: '', used: [], dropped: 0 };
+  }
+}
+
+/**
+ * 总预算的唯一执法点（设计 §4）：`parts` 按优先级从高到低排（常驻 → handoff）。
+ *
+ * 超预算时先整块丢最低优先级，再按行丢；丢了多少写进 trace（规则 18：取舍可见）。
+ * 为什么必须在 join 之后：今天每块各管各的上限，拼完不裁，`<related>` 一项就 2,500。
+ */
+export function enforceBudget(parts, budget = 1600) {
+  let kept = (parts ?? []).filter((part) => part && part.text);
+  let dropped = 0;
+  const size = () => kept.reduce((n, part) => n + part.text.length + 2, 0);
+  while (kept.length > 1 && size() > budget) {
+    kept = kept.slice(0, -1);
+    dropped += 1;
+  }
+  let text = kept.map((part) => part.text).join('\n\n');
+  if (text.length > budget) {
+    const lines = text.split('\n');
+    while (lines.length > 1 && lines.join('\n').length > budget) {
+      lines.pop();
+      dropped += 1;
+    }
+    text = lines.join('\n');
+  }
+  return { text, dropped };
+}
+
+export function renderHandoff(last, sessionId, options = {}) {
+  const maxTurns = options.maxTurns ?? 4;
+  const maxChars = options.maxChars ?? 600;
   if (!last || last.thread.sessionId === sessionId) return '';
   const when = new Date(last.thread.closedAt ?? Date.now()).toISOString().slice(0, 10);
   // Topic and turn text are user words: escape them, or a pasted `</handoff>` ends
   // the block and everything after it reads as ordinary conversation.
   // Whole lines, never prefixes: the handoff exists so the model knows what was said,
-  // and a cut line can drop the clause that made it matter. Size is bounded by how
-  // many turns the caller carries, not by cutting each one.
-  const lines = [`<handoff topic="${escapeAttr(last.thread.topic)}" closed="${when}">`];
-  if (last.conclusion) lines.push(`  上次的结论：${escapeBlockText(last.conclusion.statement)}`);
+  // and a cut line can drop the clause that made it matter.
+  const head = [`<handoff topic="${escapeAttr(last.thread.topic)}" closed="${when}">`];
+  if (last.conclusion) head.push(`  上次的结论：${escapeBlockText(last.conclusion.statement)}`);
   // Both sides (ADR 0035): "where were we" includes where I was in the conversation,
   // not only what the user asked. The reply is usually where the decision landed.
-  for (const turn of last.turns) {
-    lines.push(`  ${turn.turnNo}. 用户：${escapeBlockText(turn.userText)}`);
+  const turns = (last.turns ?? []).slice(-maxTurns);
+  let kept = turns.map((turn) => {
+    const lines = [`  ${turn.turnNo}. 用户：${escapeBlockText(turn.userText)}`];
     if (turn.assistantText) lines.push(`  ${turn.turnNo}. 我：${escapeBlockText(turn.assistantText)}`);
+    return lines.join('\n');
+  });
+  // v0 加的上限：整轮丢（从最早开始），绝不切半句；丢了几轮写日志。
+  let body = kept.join('\n');
+  let text = `${[...head, body, '</handoff>'].filter(Boolean).join('\n')}`;
+  let droppedTurns = 0;
+  while (kept.length > 0 && text.length > maxChars) {
+    kept = kept.slice(1);
+    droppedTurns += 1;
+    body = kept.join('\n');
+    text = [...head, body, '</handoff>'].filter(Boolean).join('\n');
   }
-  lines.push('</handoff>');
-  return lines.join('\n');
+  if (droppedTurns > 0) log(`handoff: dropped ${droppedTurns} oldest turn(s) to fit ${maxChars} chars`);
+  return text;
 }
 
 /**
@@ -1655,17 +1782,25 @@ export function createPreStepHandler(deps) {
       // would compare undefined === undefined and skip every pre-step silently.
       if (turn !== undefined && injectedTurn.get(sessionId) === turn) return decision;
 
-      const ctx = deps.getContext(text, { turn });
-      const related = typeof ctx === 'string' ? ctx : (ctx?.text ?? '');
-      const used = typeof ctx === 'string' ? [] : (ctx?.used ?? []);
+      // v0：单通道——常驻在前、handoff 在后，总预算在这里一次执法（设计 §4）。
+      // 其余块（profile/catalog/rules/affect/about/time-window/related）全部停注入，
+      // 代码保留在 buildRelatedContext 里但不再被调用（设计 §5、§7：冻结不是删除）。
+      // deps.getContext 保留给测试注入；生产不传，走 buildResidentBlock()。
+      const resident = deps.getContext ? deps.getContext(text, { turn }) : buildResidentBlock();
+      const residentText = typeof resident === 'string' ? resident : (resident?.text ?? '');
+      const used = typeof resident === 'string' ? [] : (resident?.used ?? []);
+      const residentDropped = typeof resident === 'string' ? 0 : (resident?.dropped ?? 0);
       // "Where were we" is answered by the last topic that finished, not by the
       // previous session: one session can hold several topics, and a topic can
       // span sessions. Injected once per session, when it is a different one.
       const handoff = takeHandoff(sessionId);
-      // 0018: proactive advice — declarative rows fire once per level; the reply is
-      // the only channel the user reads.
-      const proactive = sessionLedger.due(sessionId);
-      const block = [handoff, proactive?.block ?? '', related].filter(Boolean).join('\n\n');
+      const { text: block, dropped } = enforceBudget(
+        [
+          { kind: 'resident', text: residentText },
+          { kind: 'handoff', text: handoff },
+        ],
+        1600,
+      );
       injectedTurn.set(sessionId, turn);
       if (injectedTurn.size > 16) {
         // Keep the map bounded: drop the oldest entry, not the newest.
@@ -1684,12 +1819,20 @@ export function createPreStepHandler(deps) {
         source: { kind: 'memory-context' },
       };
       const idPart = used.length > 0 ? ` ids=[${used.join(',')}]` : '';
-      log(`prestep: inject turn=${turn} chars=${block.length}${idPart} handoff=${handoff ? 'yes' : 'no'}`);
-      trace({ event: 'inject', session: sessionId, turn, chars: block.length, ids: used, handoff: Boolean(handoff) });
-      if (proactive) {
-        log(`proactive: remind id=${proactive.id} turn=${turn} trigger=${proactive.trigger}`);
-        trace({ event: 'proactive', id: proactive.id, action: proactive.action, session: sessionId, turn, trigger: proactive.trigger });
-      }
+      log(`prestep: inject turn=${turn} chars=${block.length}${idPart} handoff=${handoff ? 'yes' : 'no'} dropped=${dropped + residentDropped}`);
+      trace({
+        event: 'inject',
+        session: sessionId,
+        turn,
+        chars: block.length,
+        ids: used,
+        handoff: Boolean(handoff),
+        resident: used.length,
+        dropped: dropped + residentDropped,
+        kind: 'v0',
+      });
+      // C2 的样本源：留最后 200 份注入原文，供每周 10 条人判（设计 §6）。
+      recordInjectedBlock(sessionId, turn, block, used);
       return { ...decision, messages: [...decision.messages, note] };
     } catch (error) {
       log(`prestep: skipped after error: ${error instanceof Error ? error.message : String(error)}`);
@@ -3798,7 +3941,9 @@ export function apply(ctx) {
   // request, and its waterfall can change the request.
   try {
     if (ctx.on) {
-      ctx.on('agent/pre-step', createPreStepHandler({ getContext: buildRelatedContext, archivedSessions: () => readArchivedSessions(ctx) }));
+      // v0：生产不传 getContext —— 单通道走 buildResidentBlock()。
+      // buildRelatedContext 保留（冻结），但不再被接线（设计 §5、§7）。
+      ctx.on('agent/pre-step', createPreStepHandler({ archivedSessions: () => readArchivedSessions(ctx) }));
       log('pre-step listener attached');
     }
   } catch (error) {
@@ -3966,6 +4111,8 @@ export function apply(ctx) {
       // crash). Drop it rather than write a half pair.
       flushTurnPair(sessionId);
       noteUserTurn(sessionId, event, text);
+      // C1/C3 的采样器：判据要能顺带判，不能靠每周人工回忆（设计 §6）。
+      recordJudgmentSample(sessionId, Number(event?.data?.turn ?? event?.seq ?? 0), text);
 
       // Evidence, not memory (RFC 0003 phase A), recorded with the reply it targeted.
       // Two layers: explicit markers (L1) first, then structure against that reply (L2).
